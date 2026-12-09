@@ -1,0 +1,326 @@
+body {
+  padding-top: 60px; /* 60px to make the container go all the way to the bottom of the topbar */
+}
+
+.navbar-brand {
+  image-rendering: -o-crisp-edges; /* Opera */
+  image-rendering: -webkit-optimize-contrast; /* Webkit (non-standard naming) */
+  image-rendering: crisp-edges;
+  -ms-interpolation-mode: nearest-neighbor; /* IE (non-standard property) */
+  margin-top: -10px;
+}
+
+.brand-logo {
+  display: block;
+  float: left;
+  padding-top: 5px;
+  padding-right: 20px;
+}
+
+.spiderfoot-header-image {
+  height: 35px;
+  padding-top: 5px;
+  image-rendering: auto;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+table td {
+  word-wrap: break-word;
+}
+
+table td input {
+  display: block;
+  width: 100%;
+  padding: 10px;
+  box-sizing: border-box;
+}
+
+table pre {
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+
+.help-block {
+  font-size: 10px;
+}
+
+.graph-container {
+  height: 650px;
+  width: 100%;
+}
+
+.table-border-bg-inherit {
+  border: 0px;
+  background-color: inherit;
+}
+
+.font-size-90-percent {
+  font-size: 90%;
+}
+
+#scanlist {
+  margin-top: 1rem;
+}
+
+.vertical-align-top {
+  vertical-align: top;
+}
+
+.vertical-align-bottom {
+  vertical-align: bottom;
+}
+
+a.link:hover {
+  cursor: pointer;
+}
+
+.dend-node circle {
+  fill: #fff;
+  stroke: steelblue;
+  stroke-width: 1.5px;
+}
+
+.dend-node {
+  font: 10px sans-serif;
+}
+
+.dend-link {
+  fill: none;
+  stroke: #ccc;
+  stroke-width: 1.5px;
+}
+
+.axis path,
+.axis line {
+  fill: none;
+  stroke: #000;
+  shape-rendering: crispEdges;
+}
+
+.bar {
+  fill: #79a8d0;
+}
+
+.bar:hover {
+  fill: #07aef1;
+}
+
+.x.axis path {
+  display: none;
+}
+
+.fade.in {
+  background: #fff;
+}
+
+input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  margin: 0px;
+  display: inline;
+}
+
+.dark {
+  display: none;
+}
+
+/* THEME TOGGLER PROPERTIES */
+
+#toggler-text{
+  padding-left: 15px;
+}
+.switch {
+  position: relative;
+  display: inline-block;
+  width: 42px;
+  height: 21px;
+  margin-top: 1.3rem;
+  
+}
+
+.switch input { 
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.slider {
+  position: absolute;
+  cursor: pointer;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: #ccc;
+  -webkit-transition: .4s;
+  transition: .4s;
+}
+
+.slider:before {
+  position: absolute;
+  content: "";
+  height: 14px;
+  width: 14px;
+  left: 4px;
+  bottom: 4px;
+  background-color: white;
+  -webkit-transition: .4s;
+  transition: .4s;
+}
+
+input:checked + .slider {
+  background-color: #059CD7;
+}
+
+input:focus + .slider {
+  box-shadow: 0 0 1px #059CD7;
+}
+
+input:checked + .slider:before {
+  -webkit-transform: translateX(20px);
+  -ms-transform: translateX(20px);
+  transform: translateX(20px);
+}
+
+.slider.round {
+  border-radius: 31px;
+}
+
+.slider.round:before {
+  border-radius: 50%;
+}
+
+.footer {
+  padding: 10px;
+}
+
+.download-button {
+  padding: 6px 12px !important;
+}
+
+/* PHONE: narrow screens (see the end of spiderfoot.js for sf-cartes) */
+
+@media (max-width: 767px) {
+  #mainbody {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+
+  /* Tables of more than four columns become one card per row. */
+  table.sf-cartes,
+  table.sf-cartes tbody,
+  table.sf-cartes tr,
+  table.sf-cartes td {
+    display: block;
+    width: 100% !important;
+  }
+
+  table.sf-cartes thead {
+    display: none;
+  }
+
+  table.sf-cartes tr {
+    border: 1px solid rgba(128, 128, 128, 0.35);
+    border-radius: 6px;
+    margin-bottom: 10px;
+    padding: 6px 10px;
+  }
+
+  table.sf-cartes > tbody > tr > td {
+    border: none !important;
+    padding: 2px 0 !important;
+    text-align: left !important;
+  }
+
+  table.sf-cartes td[data-label]:not([data-label=""])::before {
+    content: attr(data-label);
+    display: inline-block;
+    min-width: 95px;
+    margin-right: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    opacity: 0.6;
+  }
+
+  table.sf-cartes td pre {
+    white-space: pre-wrap;
+    word-break: break-word;
+    margin: 0;
+    padding: 0;
+  }
+
+  /* Settings: the list of modules stays a short scrolling box above the form. */
+  ul.nav-stacked.col-md-3 {
+    max-height: 35vh;
+    overflow-y: auto;
+    margin-bottom: 15px;
+    border-bottom: 1px solid rgba(128, 128, 128, 0.35);
+  }
+
+  /* A scan's tabs and the settings buttons: one line, scrolled sideways. */
+  .btn-toolbar[role=toolbar] > .btn-group:first-child,
+  #savesettingsform > .text-left {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    max-width: 100%;
+    float: none;
+    margin-bottom: 8px;
+    scrollbar-width: none;
+  }
+
+  .btn-toolbar[role=toolbar] > .btn-group:first-child > .btn,
+  #savesettingsform > .text-left > .btn {
+    float: none;
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  #savesettingsform > .text-left {
+    gap: 6px;
+    padding-bottom: 12px;
+  }
+
+  #savesettingsform > .text-left > br {
+    display: none;
+  }
+
+  /* A long word (an address, a domain) wraps instead of widening the page. */
+  #mainbody td {
+    overflow-wrap: anywhere;
+  }
+
+  /* Settings: each setting above its field, fields as wide as the screen. */
+  .tab-content.col-md-9 table thead {
+    display: none;
+  }
+
+  .tab-content.col-md-9 table tr,
+  .tab-content.col-md-9 table td {
+    display: block;
+    width: 100% !important;
+  }
+
+  .tab-content.col-md-9 table td + td {
+    border-top: none !important;
+    padding-top: 0 !important;
+  }
+
+  #mainbody .form-control {
+    width: 100% !important;
+    max-width: 100%;
+  }
+
+  .graph-container {
+    height: 60vh;
+  }
+
+  /* The footer hides the end of the page on a small screen. */
+  footer.navbar-fixed-bottom {
+    display: none;
+  }
+}

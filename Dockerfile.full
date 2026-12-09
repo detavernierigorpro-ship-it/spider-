@@ -1,0 +1,251 @@
+#
+# SpiderFoot Dockerfile, full image: SpiderFoot plus the 15 external tools
+# used by the sfp_tool_* modules.
+#
+# Originally written by TheTechromancer, rewritten in 2026 on python:3.13-slim
+# (Debian 13 "trixie"), on the model of the light Dockerfile.
+#
+# Usage:
+#
+#   docker build -f Dockerfile.full -t spiderfoot-local:2026-complet .
+#   docker run -p 5001:5001 spiderfoot-local:2026-complet
+#
+# Data volume, command line and shell: same as the light Dockerfile.
+#
+# HOW THE MODULES FIND THEIR TOOL (one rule for all 15 modules)
+#
+#   Each sfp_tool_* module declares the program names of its tool
+#   (``toolPrograms`` in the module, helpers in spiderfoot/plugin.py).
+#   When the path option of the module is empty (the default), the module
+#   looks those names up on the PATH. A path set by hand in the settings
+#   still wins. If the tool is found nowhere, the module does not run and its
+#   status is "not run (tool not installed)", like a missing API key.
+#
+#   So this image only has to put every tool on the PATH: nothing is
+#   written in the database at start-up, and no path specific to this image
+#   appears in the code.
+#
+#   Tool            Program on the PATH         Installed from
+#   Nmap            nmap                        Debian package
+#   nbtscan         nbtscan                     Debian package
+#   onesixtyone     onesixtyone                 Debian package
+#   WhatWeb         whatweb (run by ruby)       Debian package
+#   testssl.sh      testssl                     Debian package
+#   DNSTwist        dnstwist                    PyPI, in /opt/venv
+#   WAFW00F         wafw00f (run by python3)    PyPI, in /opt/venv
+#   snallygaster    snallygaster                PyPI, in /opt/venv
+#   CMSeeK          cmseek.py (run by python3)  GitHub, pinned commit, /opt/CMSeeK
+#   Wappalyzer      wappalyzer                  PyPI "wappalyzer" (wappalyzer-next),
+#                                               own venv /opt/wappalyzer
+#   Retire.js       retire                      npm, on Node.js LTS from nodejs.org
+#   Nuclei          nuclei                      GitHub release + its templates
+#   TruffleHog      trufflehog                  GitHub release
+#   Maigret         maigret                     PyPI, own venv /opt/maigret
+#   subfinder       subfinder                   GitHub release
+#
+# MAIGRET keeps its list of sites in ~/.maigret and updates it at start-up.
+# The module gives it a home under SPIDERFOOT_CACHE, which the spiderfoot
+# user can write to. It sends requests to the sites it checks, not to the
+# target.
+#
+# NMAP: OS detection (-O) needs raw sockets. nmap gets the cap_net_raw file
+# capability and NMAP_PRIVILEGED is set, so it works as the spiderfoot user.
+# Running the container with "--security-opt no-new-privileges" removes that
+# capability: nmap then fails ("requires root privileges").
+#
+# SUBFINDER only queries passive sources (certificate logs, archives, DNS
+# datasets): it never touches the target. It keeps its configuration under
+# XDG_CONFIG_HOME/subfinder.
+#
+# The active tools (Nmap, Nuclei, testssl.sh, WhatWeb, Wappalyzer, CMSeeK,
+# WAFW00F, Retire.js, snallygaster, nbtscan, onesixtyone) send traffic to the
+# target: only use them on your own servers or with the owner's consent.
+
+ARG PYTHON_IMAGE=python:3.13-slim
+ARG NUCLEI_TEMPLATES_VERSION=10.5.4
+
+
+# ---------------------------------------------------------------------------
+# Build stage: Python environments, downloaded tools, checked by checksum
+# ---------------------------------------------------------------------------
+FROM ${PYTHON_IMAGE} AS build
+ARG REQUIREMENTS=requirements.txt
+
+ARG NODE_VERSION=26.14.0
+ARG NODE_SHA256=9d71dc178e15eb59247e7acfc863b1ad501d0c8feffbec81ff775d43cfb0e8f1
+ARG RETIRE_VERSION=6.1.2
+ARG NUCLEI_VERSION=3.11.1
+ARG NUCLEI_SHA256=ea63d4ae232808cd7c6bc00d0142428e231fab59dae01042246097d195835ab6
+ARG NUCLEI_TEMPLATES_VERSION
+ARG NUCLEI_TEMPLATES_SHA256=403b5f3f23386ff59f044f374206125f75d8f777af844c53af12e498a8dc88e2
+ARG TRUFFLEHOG_VERSION=3.100.1
+ARG TRUFFLEHOG_SHA256=b2460688116f29ce33f1afe16d14fef3fa3db928e74ba55a6c9fed392c60ad69
+ARG SUBFINDER_VERSION=2.17.0
+ARG SUBFINDER_SHA256=a39c3e5c7a26ef3c430915c4d6cbf7716a00f26769a75e9405aba796142eba37
+# CMSeeK has published no release since 1.1.3 (2020); its detections are
+# still updated on the main branch, so a commit is pinned instead.
+ARG CMSEEK_COMMIT=78f6782e00fe46f67d63b299e53043b1964f41e1
+ARG CMSEEK_SHA256=297832612163474e0786a0dc3d2f4398679af5433af32399ba8b15eb335a1957
+ARG DNSTWIST_VERSION=20250130
+ARG WAFW00F_VERSION=2.4.2
+ARG SNALLYGASTER_VERSION=0.0.15
+ARG WAPPALYZER_VERSION=2.0.4
+ARG MAIGRET_VERSION=0.6.7
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl unzip xz-utils libatomic1 \
+    && rm -rf /var/lib/apt/lists/*
+
+# SpiderFoot and the Python tools it runs with python3 (WAFW00F, CMSeeK) or
+# finds on the PATH (DNSTwist, snallygaster) share one environment. The
+# SpiderFoot requirements are used as constraints so that no tool can move
+# a SpiderFoot dependency out of its pinned range.
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+COPY $REQUIREMENTS requirements.txt ./
+RUN pip install --no-cache-dir -U pip \
+    && pip install --no-cache-dir -r "$REQUIREMENTS" \
+    && pip install --no-cache-dir -c "$REQUIREMENTS" \
+        "dnstwist==${DNSTWIST_VERSION}" \
+        "wafw00f==${WAFW00F_VERSION}" \
+        "snallygaster==${SNALLYGASTER_VERSION}" \
+    && pip check
+
+# CMSeeK (needs only "requests", already present). It writes its results in
+# its own folder, which the spiderfoot user must be able to write to.
+RUN curl -fsSL -o /tmp/cmseek.tar.gz \
+        "https://github.com/Tuhinshubhra/CMSeeK/archive/${CMSEEK_COMMIT}.tar.gz" \
+    && echo "${CMSEEK_SHA256}  /tmp/cmseek.tar.gz" | sha256sum -c - \
+    && mkdir -p /opt/CMSeeK \
+    && tar -xzf /tmp/cmseek.tar.gz -C /opt/CMSeeK --strip-components=1 \
+    && mkdir -p /opt/CMSeeK/Result \
+    && chmod 755 /opt/CMSeeK/cmseek.py \
+    && rm /tmp/cmseek.tar.gz
+
+# Wappalyzer: the open source Wappalyzer stopped in 2023. Its maintained
+# successor on the command line is wappalyzer-next (PyPI "wappalyzer"),
+# which reads the Wappalyzer fingerprints. Own environment: it has its own
+# dependencies (Playwright). Its "full" scan type needs a Chromium browser,
+# which is NOT installed here: the module uses the HTTP-only "balanced" type.
+RUN python -m venv /opt/wappalyzer \
+    && /opt/wappalyzer/bin/pip install --no-cache-dir "wappalyzer==${WAPPALYZER_VERSION}"
+
+# Maigret: own environment, it brings its own dependencies (aiohttp,
+# curl-cffi, reportlab...) that must not move SpiderFoot's. The version is
+# checked after the install.
+RUN python -m venv /opt/maigret     && /opt/maigret/bin/pip install --no-cache-dir "maigret==${MAIGRET_VERSION}"     && /opt/maigret/bin/pip check     && /opt/maigret/bin/maigret --version | grep -qx "maigret ${MAIGRET_VERSION}"
+
+# Node.js LTS (official build, checked against nodejs.org's SHASUMS256),
+# then Retire.js from npm.
+RUN curl -fsSL -o /tmp/node.tar.xz \
+        "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz" \
+    && echo "${NODE_SHA256}  /tmp/node.tar.xz" | sha256sum -c - \
+    && mkdir -p /opt/node \
+    && tar -xJf /tmp/node.tar.xz -C /opt/node --strip-components=1 \
+    && rm /tmp/node.tar.xz \
+    && rm -rf /opt/node/include /opt/node/share \
+    && PATH="/opt/node/bin:$PATH" npm install -g --no-fund --no-audit "retire@${RETIRE_VERSION}" \
+    && PATH="/opt/node/bin:$PATH" npm cache clean --force
+
+# Nuclei and its templates (checksums published with each release).
+RUN curl -fsSL -o /tmp/nuclei.zip \
+        "https://github.com/projectdiscovery/nuclei/releases/download/v${NUCLEI_VERSION}/nuclei_${NUCLEI_VERSION}_linux_amd64.zip" \
+    && echo "${NUCLEI_SHA256}  /tmp/nuclei.zip" | sha256sum -c - \
+    && unzip -o /tmp/nuclei.zip nuclei -d /usr/local/bin \
+    && rm /tmp/nuclei.zip \
+    && curl -fsSL -o /tmp/templates.tar.gz \
+        "https://github.com/projectdiscovery/nuclei-templates/archive/refs/tags/v${NUCLEI_TEMPLATES_VERSION}.tar.gz" \
+    && echo "${NUCLEI_TEMPLATES_SHA256}  /tmp/templates.tar.gz" | sha256sum -c - \
+    && mkdir -p /opt/nuclei-templates \
+    && tar -xzf /tmp/templates.tar.gz -C /opt/nuclei-templates --strip-components=1 \
+    && rm /tmp/templates.tar.gz
+
+# TruffleHog 3 (Go). The old Python TruffleHog 2 from PyPI is abandoned.
+RUN curl -fsSL -o /tmp/trufflehog.tar.gz \
+        "https://github.com/trufflesecurity/trufflehog/releases/download/v${TRUFFLEHOG_VERSION}/trufflehog_${TRUFFLEHOG_VERSION}_linux_amd64.tar.gz" \
+    && echo "${TRUFFLEHOG_SHA256}  /tmp/trufflehog.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/trufflehog.tar.gz -C /usr/local/bin trufflehog \
+    && rm /tmp/trufflehog.tar.gz
+
+# subfinder (Go, checksum published with each release). Its version is
+# checked after the install.
+RUN curl -fsSL -o /tmp/subfinder.zip \
+        "https://github.com/projectdiscovery/subfinder/releases/download/v${SUBFINDER_VERSION}/subfinder_${SUBFINDER_VERSION}_linux_amd64.zip" \
+    && echo "${SUBFINDER_SHA256}  /tmp/subfinder.zip" | sha256sum -c - \
+    && unzip -o /tmp/subfinder.zip subfinder -d /usr/local/bin \
+    && rm /tmp/subfinder.zip \
+    && /usr/local/bin/subfinder -version 2>&1 | grep -q "v${SUBFINDER_VERSION}"
+
+
+
+# ---------------------------------------------------------------------------
+# Final image
+# ---------------------------------------------------------------------------
+FROM ${PYTHON_IMAGE}
+ARG NUCLEI_TEMPLATES_VERSION
+WORKDIR /home/spiderfoot
+
+# Place database and logs outside installation directory
+ENV SPIDERFOOT_DATA=/var/lib/spiderfoot
+ENV SPIDERFOOT_LOGS=/var/lib/spiderfoot/log
+ENV SPIDERFOOT_CACHE=/var/lib/spiderfoot/cache
+
+# Tools packaged by Debian. git is used by TruffleHog to clone repositories,
+# libatomic1 by Node.js.
+# setcap gives nmap raw sockets without root (see NMAP above).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        nmap nbtscan onesixtyone whatweb testssl.sh git ca-certificates libatomic1 libcap2-bin \
+    && setcap cap_net_raw+eip /usr/bin/nmap \
+    && apt-get purge -y libcap2-bin \
+    && apt-get autoremove -y \
+    && rm -rf /var/lib/apt/lists/*
+ENV NMAP_PRIVILEGED=1
+
+RUN groupadd spiderfoot \
+    && useradd -g spiderfoot -d /home/spiderfoot -s /usr/sbin/nologin \
+               -c "SpiderFoot User" spiderfoot \
+    && mkdir -p $SPIDERFOOT_DATA $SPIDERFOOT_LOGS $SPIDERFOOT_CACHE \
+    && chown spiderfoot:spiderfoot $SPIDERFOOT_DATA $SPIDERFOOT_LOGS $SPIDERFOOT_CACHE
+
+COPY --from=build /opt/venv /opt/venv
+COPY --from=build /opt/wappalyzer /opt/wappalyzer
+COPY --from=build /opt/maigret /opt/maigret
+COPY --from=build /opt/node /opt/node
+COPY --from=build --chown=spiderfoot:spiderfoot /opt/CMSeeK /opt/CMSeeK
+COPY --from=build /opt/nuclei-templates /opt/nuclei-templates
+COPY --from=build /usr/local/bin/nuclei /usr/local/bin/trufflehog /usr/local/bin/subfinder /usr/local/bin/
+
+# Put every tool on the PATH under the name its module looks for.
+# Debian names testssl.sh "testssl".
+RUN ln -s /opt/node/bin/node /usr/local/bin/node \
+    && ln -s /opt/node/bin/retire /usr/local/bin/retire \
+    && ln -s /opt/wappalyzer/bin/wappalyzer /usr/local/bin/wappalyzer     && ln -s /opt/maigret/bin/maigret /usr/local/bin/maigret \
+    && ln -s /opt/CMSeeK/cmseek.py /usr/local/bin/cmseek.py
+
+# Nuclei reads its templates from the folder named in its configuration
+# file; without one it would download the latest templates at the first scan.
+# The pinned templates are declared in a configuration folder of their own
+# (NUCLEI_CONFIG_DIR), which the spiderfoot user can write to.
+# The tools write their own settings and caches under XDG_CONFIG_HOME and
+# XDG_CACHE_HOME, next to SpiderFoot's data: /home/spiderfoot holds the
+# code and stays read-only for the spiderfoot user.
+ENV NUCLEI_CONFIG_DIR=/opt/nuclei-config
+ENV XDG_CONFIG_HOME=/var/lib/spiderfoot/tools/config
+ENV XDG_CACHE_HOME=/var/lib/spiderfoot/tools/cache
+RUN mkdir -p $NUCLEI_CONFIG_DIR $XDG_CONFIG_HOME $XDG_CACHE_HOME \
+    && printf '{"nuclei-templates-directory":"/opt/nuclei-templates","nuclei-templates-version":"v%s"}\n' \
+        "${NUCLEI_TEMPLATES_VERSION}" > $NUCLEI_CONFIG_DIR/.templates-config.json \
+    && cp /opt/nuclei-templates/.nuclei-ignore $NUCLEI_CONFIG_DIR/ \
+    && chown -R spiderfoot:spiderfoot $NUCLEI_CONFIG_DIR /var/lib/spiderfoot/tools
+
+COPY . .
+ENV PATH="/opt/venv/bin:$PATH"
+
+USER spiderfoot
+
+EXPOSE 5001
+
+# Run the application.
+ENTRYPOINT ["/opt/venv/bin/python"]
+CMD ["sf.py", "-l", "0.0.0.0:5001"]
